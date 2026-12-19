@@ -1,0 +1,48 @@
+name: H750 firmware
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 25
+    steps:
+      - name: Build prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential cmake ninja-build git ca-certificates python3 curl libmpc3 libisl23 libzstd1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: SDK and Arm GNU
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sh tools/debian-arm.sh
+          sh tools/fetch-cube.sh
+      - name: Host replay and OFFLINE firmware
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          SANITIZE: "ON"
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -o pipefail
+          sh tools/verify.sh 2>&1 | tee verify.log
+      - name: Archive by commit
+        uses: actions/upload-artifact@v4
+        with:
+          name: h750-offline-${{ github.sha }}-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            build/offline/h750.elf
+            build/offline/h750.bin
+            build/offline/h750.hex
+            build/offline/h750.map
+            build/offline/SHA256SUMS
+            build/offline/build.json
+            build/offline/notices/
+            verify.log
